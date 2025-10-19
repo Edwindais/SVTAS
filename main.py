@@ -6,6 +6,8 @@ LastEditTime : 2022-07-16 09:54:46
 Description: main script
 FilePath     : /ETESVS/main.py
 '''
+import faulthandler, signal, sys
+faulthandler.register(signal.SIGUSR1, file=sys.stderr, all_threads=True)
 import argparse
 import random
 

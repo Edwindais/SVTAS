@@ -7,7 +7,12 @@ Description: file content
 FilePath     : /ETESVS/model/backbones/__init__.py
 '''
 from .image import ResNet, MobileNetV2, MobileViT, ViT
-from .flow import FastFlowNet, RAFT, LiteFlowNetV3
+try:
+    from .flow import FastFlowNet, RAFT, LiteFlowNetV3 
+except Exception as e:
+    FastFlowNet = RAFT = LiteFlowNetV3 = None
+    import warnings
+    warnings.warn(f"[SVTAS] flow backbones not available (optional): {e}")
 from .video import (ResNet2Plus1d, ResNet3d, PredRNNV2, I3D,
                     MobileNetV2TSM, MoViNet, TimeSformer, ResNetTSM)
 from .language import TransducerTextEncoder

@@ -16,6 +16,9 @@ def get_labels_scores_start_end_time(input_np,
                                      frame_wise_labels,
                                      actions_dict,
                                      bg_class=ignore_bg_class):
+    # Handle empty sequence safely
+    if frame_wise_labels is None or len(frame_wise_labels) == 0:
+        return [], [], [], []
     labels = []
     starts = []
     ends = []
@@ -54,6 +57,9 @@ def get_labels_scores_start_end_time(input_np,
 
 
 def get_labels_start_end_time(frame_wise_labels, bg_class=ignore_bg_class):
+    # Handle empty sequence safely
+    if frame_wise_labels is None or len(frame_wise_labels) == 0:
+        return [], [], []
     labels = []
     starts = []
     ends = []

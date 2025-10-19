@@ -5,6 +5,7 @@ MODEL:
         backbone:
             name: "MobileNetV2TSM"
             pretrained: "./data/tsm_mobilenetv2_dense_320p_1x1x8_100e_kinetics400_rgb_20210202-61135809.pth"
+            
             clip_seg_num: 32
             shift_div: 8
             out_indices: (7, )

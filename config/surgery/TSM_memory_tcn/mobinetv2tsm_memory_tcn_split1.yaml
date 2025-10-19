@@ -1,0 +1,149 @@
+MODEL:
+    architecture: "StreamSegmentation2D"
+    backbone:
+        name: "MobileNetV2TSM"
+        pretrained: "/mnt/hdd2/Projects_dai/Projects_dai/RAPNBench/surgical_phase_recognition/benmarking_algorithms/SVTAS/config/surgery/transeger/data/tsm_imagenet-pretrained-mobilenetv2_8xb16-1x1x8-100e_kinetics400-rgb_20230414-401127fd.pth"
+        clip_seg_num: 16
+        shift_div: 8
+        out_indices: (7, )
+    neck:
+        name: "AvgPoolNeck"
+        num_classes: 12
+        in_channels: 1280
+        clip_seg_num: 16
+        drop_ratio: 0.5
+        need_pool: True
+    head:
+        name: "MemoryTCNHead"
+        num_stages: 1
+        num_layers: 4
+        num_f_maps: 64
+        dim: 1280
+        num_classes: 12
+        sample_rate: 4
+    loss:
+        name: "SegmentationLoss"
+        num_classes: 12
+        sample_rate: 4
+        smooth_weight: 0.5
+        ignore_index: -100
+
+POSTPRECESSING:
+    name: "StreamScorePostProcessing"
+    num_classes: 12
+    clip_seg_num: 16
+    sliding_window: 320
+    sample_rate: 4
+    ignore_index: -100
+
+COLLATE:
+    name: "StreamBatchCompose"
+    to_tensor_keys: ["imgs", "labels", "masks", "precise_sliding_num"]
+
+DATASET:
+    temporal_clip_batch_size: 1
+    video_batch_size: 1
+    num_workers: 1
+    prefetch_factor: 1
+    persistent_workers: true
+    timeout: 240
+    lazy_labels: true
+    train:
+        name: "RawFrameStreamSegmentationDataset"
+        data_prefix: "/"
+        file_path: "/mnt/hdd2/Projects_dai/Projects_dai/MS-TCN2_dai/data/surgery_I3D_new/splits/train.split1.bundle"
+        videos_path: "/mnt/hdd2/Projects_dai/task3/Task1"
+        gt_path: "/mnt/hdd2/Projects_dai/Projects_dai/MS-TCN2_dai/data/surgery_I3D_new/groundtruth"
+        actions_map_file_path: "/mnt/hdd2/Projects_dai/Projects_dai/MS-TCN2_dai/data/surgery_I3D_new/mapping.txt"
+        dataset_type: "surgery"
+        train_mode: True
+        sliding_window: 320
+        clip_seg_num: 16
+        sample_rate: 4
+    test:
+        name: "RawFrameStreamSegmentationDataset"
+        data_prefix: "/"
+        file_path: "/mnt/hdd2/Projects_dai/Projects_dai/MS-TCN2_dai/data/surgery_I3D_new/splits/test.split1.bundle"
+        videos_path: "/mnt/hdd2/Projects_dai/task3/Task1"
+        gt_path: "/mnt/hdd2/Projects_dai/Projects_dai/MS-TCN2_dai/data/surgery_I3D_new/groundtruth"
+        actions_map_file_path: "/mnt/hdd2/Projects_dai/Projects_dai/MS-TCN2_dai/data/surgery_I3D_new/mapping.txt"
+        dataset_type: "surgery"
+        train_mode: False
+        sliding_window: 320
+        clip_seg_num: 16
+        sample_rate: 4
+
+PIPELINE:
+    train:
+        name: "BasePipline"
+        decode:
+            name: "VideoDecoder"
+            backend: "decord"
+        sample:
+            name: "VideoStreamSampler"
+            is_train: True
+            sample_rate: 4
+            clip_seg_num: 16
+            sliding_window: 320
+            sample_mode: "uniform"
+            pre_resize: [256, 256]
+        transform:
+            name: "VideoStreamTransform"
+            transform_list:
+                - Resize:
+                    size: [256, 256]
+                - RandomHorizontalFlip:
+                - ToTensor:
+                - Normalize:
+                    mean: [0.513, 0.511, 0.479]
+                    std: [0.236, 0.233, 0.237]
+    test:
+        name: "BasePipline"
+        decode:
+            name: "VideoDecoder"
+            backend: "decord"
+        sample:
+            name: "VideoStreamSampler"
+            is_train: False
+            sample_rate: 4
+            clip_seg_num: 16
+            sliding_window: 320
+            sample_mode: "uniform"
+            pre_resize: [256, 256]
+        transform:
+            name: "VideoStreamTransform"
+            transform_list:
+                - Resize:
+                    size: [256, 256]
+                - ToTensor:
+                - Normalize:
+                    mean: [0.513, 0.511, 0.479]
+                    std: [0.236, 0.233, 0.237]
+
+OPTIMIZER:
+    name: "AdamOptimizer"
+    learning_rate: 0.0005
+    weight_decay: 1e-4
+    betas: (0.9, 0.999)
+
+LRSCHEDULER:
+    name: "MultiStepLR"
+    step_size: [50]
+    gamma: 0.1
+
+METRIC:
+    name: "TASegmentationMetric"
+    overlap: [.1, .25, .5]
+    actions_map_file_path: "/mnt/hdd2/Projects_dai/Projects_dai/MS-TCN2_dai/data/surgery_I3D_new/mapping.txt"
+    file_output: False
+    score_output: False
+
+model_name: "MobileNetV2TSM_MemoryTCN_RAPN_split1"
+log_interval: 4
+epochs: 100
+save_interval: 50
+
+# Explicit resume checkpoint (will start training from this epoch number by filename)
+# resume_path: "/mnt/hdd2/Projects_dai/Projects_dai/RAPNBench/surgical_phase_recognition/benmarking_algorithms/SVTAS/output/MobileNetV2TSM_MemoryTCN_RAPN_split1/MobileNetV2TSM_MemoryTCN_RAPN_split1_epoch_00050.pkl"
+
+#python main.py -c /mnt/hdd2/Projects_dai/Projects_dai/RAPNBench/surgical_phase_recognition/benmarking_algorithms/SVTAS/config/surgery/TSM_memory_tcn/mobinetv2tsm_memory_tcn_split1.yaml 2>&1 | tee train.log

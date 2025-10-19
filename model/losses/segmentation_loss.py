@@ -6,6 +6,7 @@ LastEditTime : 2022-07-19 10:30:24
 Description: MS-TCN loss model
 FilePath     : /ETESVS/model/losses/segmentation_loss.py
 '''
+import os
 import torch
 import numpy as np
 import torch.nn as nn
@@ -30,7 +31,7 @@ class SegmentationLoss(nn.Module):
         self.elps = 1e-10
         self.loss_weight = loss_weight
         if class_weight is not None:
-            class_weight = torch.tensor(class_weight)
+            class_weight = torch.tensor(class_weight, dtype=torch.float32)
             self.ce = nn.CrossEntropyLoss(weight=class_weight, ignore_index=self.ignore_index, reduction='none')
         else:
             self.ce = nn.CrossEntropyLoss(ignore_index=self.ignore_index, reduction='none')
@@ -43,6 +44,15 @@ class SegmentationLoss(nn.Module):
         masks, labels, precise_sliding_num = input_data["masks"], input_data["labels"], input_data['precise_sliding_num']
         
         _, b, _, t = head_score.shape
+
+        if os.getenv('SVTAS_DEBUG_MASK', '0') != '0':
+            try:
+                masks_float = masks.float() if torch.is_tensor(masks) else torch.as_tensor(masks, dtype=torch.float32)
+                mask_sum = float(masks_float.sum().item())
+                mask_mean = float((masks_float.mean().item()))
+                print(f"[LOSS-MASK] sum={mask_sum:.4f} mean={mask_mean:.6f} shape={tuple(masks_float.shape)}")
+            except Exception as exc:
+                print(f"[LOSS-MASK] logging failed: {exc}")
 
         loss = 0.
         for p in head_score:

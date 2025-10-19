@@ -7,6 +7,7 @@ Description: test script api
 FilePath     : /ETESVS/tasks/test.py
 '''
 import torch
+import os
 from utils.logger import get_logger
 from .runner import Runner
 from utils.recorder import build_recod
@@ -36,6 +37,7 @@ def test(cfg,
          use_amp=False,
          weights=None):
     logger = get_logger("SVTAS")
+    debug_on = os.getenv('SVTAS_DEBUG', '0') != '0'
     if args.use_tensorboard and local_rank <= 0:
         tensorboard_writer = get_logger("SVTAS", tensorboard=args.use_tensorboard)
     # wheather use amp
@@ -99,6 +101,18 @@ def test(cfg,
         num_workers=test_num_workers,
         collate_fn=sliding_concate_fn)
 
+    # --- Debug: model param stats helper
+    def _param_stats(m, name):
+        try:
+            t = m.state_dict().get(name, None)
+            if t is None:
+                return f"{name}: <missing>"
+            with torch.no_grad():
+                v = t.detach()
+                return f"{name}: shape={tuple(v.shape)} norm={float(v.norm().item()):.6f} mean={float(v.mean().item()):.6f} std={float(v.std().item()):.6f}"
+        except Exception as e:
+            return f"{name}: <error {e}>"
+
     if local_rank < 0:
         checkpoint = torch.load(weights)
     else:
@@ -106,12 +120,46 @@ def test(cfg,
         map_location = {'cuda:%d' % 0: 'cuda:%d' % local_rank}
         checkpoint = torch.load(weights, map_location=map_location)
 
+    if debug_on and local_rank <= 0:
+        logger.info(f"[DEBUG] Requested weights path: {weights}")
+        logger.info(f"[DEBUG] Checkpoint keys: {list(checkpoint.keys())}")
+        logger.info(f"[DEBUG] Checkpoint epoch: {checkpoint.get('epoch', 'NA')}")
+
     state_dicts = checkpoint['model_state_dict']
 
+    # Compare key sets first (non-destructive)
+    if debug_on and local_rank <= 0:
+        model_keys = set(model.state_dict().keys()) if nprocs == 1 else set(model.module.state_dict().keys())
+        ckpt_keys = set(state_dicts.keys())
+        missing = sorted(list(model_keys - ckpt_keys))
+        unexpected = sorted(list(ckpt_keys - model_keys))
+        logger.info(f"[DEBUG] CKPT -> MODEL name matching: ok={len(model_keys & ckpt_keys)}, missing_in_ckpt={len(missing)}, unexpected_in_ckpt={len(unexpected)}")
+        if len(missing) > 0:
+            logger.info(f"[DEBUG] Sample missing (first 10): {missing[:10]}")
+        if len(unexpected) > 0:
+            logger.info(f"[DEBUG] Sample unexpected (first 10): {unexpected[:10]}")
+
+        # print a few critical param stats before load
+        names_to_probe = [
+            'head.stage1.conv_out.weight',
+            'head.stage1.conv_out.bias',
+            'backbone.conv1.conv.weight',
+            'neck.backbone_avgpool.weight',  # may be missing if not a Parameter
+        ]
+        logger.info("[DEBUG] Model param stats BEFORE load:")
+        for n in names_to_probe:
+            logger.info("[DEBUG] " + _param_stats(model if nprocs == 1 else model.module, n))
+
+    # Real load (strict)
     if nprocs > 1:
         model.module.load_state_dict(state_dicts)
     else:
         model.load_state_dict(state_dicts)
+
+    if debug_on and local_rank <= 0:
+        logger.info("[DEBUG] Model param stats AFTER load:")
+        for n in ['head.stage1.conv_out.weight', 'head.stage1.conv_out.bias', 'backbone.conv1.conv.weight']:
+            logger.info("[DEBUG] " + _param_stats(model if nprocs == 1 else model.module, n))
 
     if use_amp is True:
         amp.load_state_dict(checkpoint['amp'])
@@ -139,6 +187,22 @@ def test(cfg,
     runner.epoch_init()
     r_tic = time.time()
     for i, data in enumerate(test_dataloader):
+        if debug_on and i == 0 and local_rank <= 0:
+            try:
+                import numpy as _np
+                _imgs = data.get('imgs')
+                _labels = data.get('labels')
+                _masks = data.get('masks')
+                logger.info(f"[DEBUG] First batch shapes: imgs={tuple(getattr(_imgs,'shape',()))}, labels={_np.shape(_labels)}, masks={_np.shape(_masks)}")
+                logger.info(f"[DEBUG] sliding_num={data.get('sliding_num')}, precise_sliding_num={getattr(data.get('precise_sliding_num'),'shape',None)}")
+                # extra: print video names list if available
+                if 'vid_list' in data:
+                    try:
+                        logger.info(f"[BUNDLE] first batch vids: {data['vid_list']}")
+                    except Exception:
+                        pass
+            except Exception as e:
+                logger.info(f"[DEBUG] Inspect first batch failed: {e}")
         if batch_train is True:
             runner.run_one_batch(data=data, r_tic=r_tic)
         else:

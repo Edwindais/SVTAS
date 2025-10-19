@@ -23,6 +23,26 @@ class AttrDict(dict):
         else:
             self[key] = value
 
+    def __copy__(self):
+        new_dict = AttrDict()
+        for key, value in self.items():
+            new_dict[key] = value
+        for key, value in self.__dict__.items():
+            if key not in new_dict:
+                new_dict.__dict__[key] = value
+        return new_dict
+
+    def __deepcopy__(self, memo):
+        from copy import deepcopy
+        new_dict = AttrDict()
+        memo[id(self)] = new_dict
+        for key, value in self.items():
+            new_dict[key] = deepcopy(value, memo)
+        for key, value in self.__dict__.items():
+            if key not in new_dict:
+                new_dict.__dict__[key] = deepcopy(value, memo)
+        return new_dict
+
 
 def create_attr_dict(yaml_config):
     from ast import literal_eval
